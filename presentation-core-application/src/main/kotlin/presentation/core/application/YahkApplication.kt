@@ -17,6 +17,7 @@ import presentation.core.platform.source.connection.DashboardConnectionMonitor
 import presentation.core.platform.source.diagnostics.CrashRelaunchHandler
 import presentation.core.platform.source.diagnostics.CrashRelaunchSettingMirror
 import presentation.core.platform.source.diagnostics.MemoryRecoveryCoordinator
+import presentation.core.platform.source.diagnostics.NativeCrashRecovery
 import presentation.core.platform.source.power.LockManager
 import presentation.core.platform.source.receiver.BatteryReceiver
 import presentation.core.platform.source.scheduler.AutoRebootScheduler
@@ -97,6 +98,10 @@ public class YahkApplication : Application() {
         // Keeps the crash-relaunch setting readable synchronously from the dying process.
         val crashRelaunchSettingMirror: CrashRelaunchSettingMirror by inject()
         crashRelaunchSettingMirror.start()
+
+        // Native crashes bypass the handler above; detect them on the next start and relaunch.
+        val nativeCrashRecovery: NativeCrashRecovery by inject()
+        nativeCrashRecovery.checkPreviousExit()
 
         // Daily dashboard reload, armed via AlarmManager so it still fires in Doze.
         val webViewReloadScheduler: WebViewReloadScheduler by inject()
