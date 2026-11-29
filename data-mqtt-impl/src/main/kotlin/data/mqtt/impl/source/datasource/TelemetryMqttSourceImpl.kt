@@ -23,6 +23,7 @@ import io.github.davidepianca98.MQTTClient
 import io.github.davidepianca98.mqtt.MQTTVersion
 import io.github.davidepianca98.mqtt.Subscription
 import io.github.davidepianca98.mqtt.packets.Qos
+import io.github.davidepianca98.mqtt.packets.mqttv5.MQTT5Properties
 import io.github.davidepianca98.mqtt.packets.mqttv5.ReasonCode
 import io.github.davidepianca98.mqtt.packets.mqttv5.SubscriptionOptions
 import kotlinx.coroutines.CoroutineScope
@@ -208,6 +209,10 @@ internal class TelemetryMqttSourceImpl : TelemetryMqttSource {
                                     // RECONNECT_DELAY (5 s) — shortening keepAlive would narrow
                                     // that window below the poll interval, so the client would
                                     // skip the ping and trip its own keep-alive timeout instead.
+                                    // MQTT5Connect.toByteArray() dereferences willProperties with `!!`
+                                    // whenever a will topic is set; without it the CONNECT packet is never
+                                    // built (MALFORMED_PACKET) and the socket is left open without a CONNECT.
+                                    willProperties = MQTT5Properties(),
                                     willTopic = availabilityTopic,
                                     willPayload = PAYLOAD_OFFLINE.encodeToByteArray().toUByteArray(),
                                     willRetain = true,
