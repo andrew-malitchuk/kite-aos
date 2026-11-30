@@ -53,6 +53,13 @@ public class KioskEngineState(
      */
     public var isError: Boolean by mutableStateOf(false)
 
+    /**
+     * Incremented whenever the engine's renderer process died. [KioskWebView] keys the engine on
+     * this value, so each increment disposes the dead WebView and builds a fresh one — a WebView
+     * whose renderer is gone can never render again (reload() on it is a no-op).
+     */
+    public var rendererGeneration: Int by mutableStateOf(0)
+
     /** The active engine handle — set by whichever engine is mounted. */
     internal var engine: EngineHandle? = null
 

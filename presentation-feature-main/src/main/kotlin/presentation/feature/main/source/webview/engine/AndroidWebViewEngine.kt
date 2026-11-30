@@ -4,6 +4,7 @@ import android.net.http.SslError
 import android.os.Message
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -321,10 +322,22 @@ internal fun AndroidWebViewEngine(state: KioskEngineState, modifier: Modifier = 
                             view: WebView?,
                             detail: RenderProcessGoneDetail?,
                         ): Boolean {
-                            state.isError = true
-                            if (BuildConfig.DEBUG) {
-                                Log.e("AndroidWebViewEngine", "onRenderProcessGone didCrash=${detail?.didCrash()}")
-                            }
+                            Log.w(
+                                "AndroidWebViewEngine",
+                                "onRenderProcessGone didCrash=${detail?.didCrash()} -> recreating WebView",
+                            )
+                            // This WebView is unusable from now on (it must never be reused, see
+                            // the Android "Handle WebView termination" guide). Bumping the
+                            // generation makes KioskWebView dispose it and build a fresh one that
+                            // loads the dashboard again; otherwise the page stays on the loading
+                            // logo forever, because reload() goes to a dead renderer.
+                            // isError stays untouched: a renderer crash is not a backend outage, and
+                            // reporting one would make the connection monitor pause the fresh WebView.
+                            state.isLoading = false
+                            state.childWebView = null
+                            state.fullscreenView = null
+                            state.engine = null
+                            state.rendererGeneration++
                             // Return true to indicate we handled the crash gracefully.
                             return true
                         }
@@ -498,6 +511,12 @@ internal fun AndroidWebViewEngine(state: KioskEngineState, modifier: Modifier = 
 
                     loadUrl(state.url)
                 }
+            },
+            onRelease = { webView ->
+                // Destroy the WebView when the engine is disposed (renderer gone or engine switch).
+                webView.stopLoading()
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
             },
             update = { view ->
                 if (view.url != state.url) {
