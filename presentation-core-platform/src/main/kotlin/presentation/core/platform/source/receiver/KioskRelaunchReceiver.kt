@@ -1,5 +1,6 @@
 package presentation.core.platform.source.receiver
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -33,6 +34,13 @@ public class KioskRelaunchReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != CrashRelaunchHandler.ACTION_RELAUNCH_KIOSK) return
 
+        if (intent.getBooleanExtra(CrashRelaunchHandler.EXTRA_ONLY_IF_NOT_RUNNING, false) &&
+            hasRunningActivity(context)
+        ) {
+            Log.i(TAG, "Kiosk is already running; no relaunch needed")
+            return
+        }
+
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?: context.packageManager.getLeanbackLaunchIntentForPackage(context.packageName)
 
@@ -52,6 +60,17 @@ public class KioskRelaunchReceiver : BroadcastReceiver() {
             // Background activity starts are restricted on newer Android versions; an alarm-driven
             // start is normally permitted, but log rather than crash the fresh process if not.
             Log.e(TAG, "Relaunch blocked", e)
+        }
+    }
+
+    /**
+     * Whether one of the app's tasks still has an Activity, e.g. because Android already started the
+     * kiosk again as the HOME app. Relaunching then would only recreate the running dashboard.
+     */
+    private fun hasRunningActivity(context: Context): Boolean {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        return activityManager.appTasks.any { task ->
+            runCatching { task.taskInfo.topActivity != null }.getOrDefault(false)
         }
     }
 

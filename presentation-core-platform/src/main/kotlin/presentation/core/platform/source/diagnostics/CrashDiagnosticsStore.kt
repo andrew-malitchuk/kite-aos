@@ -67,9 +67,46 @@ public class CrashDiagnosticsStore(private val context: Context) {
     public fun recordCrashAndAllowRelaunch(throwable: Throwable): Boolean {
         val now = System.currentTimeMillis()
         writeReport(throwable, now)
+        return recordCrashTime(now)
+    }
 
+    /**
+     * Records a native crash of an earlier process and reports whether a relaunch should be scheduled.
+     *
+     * A native crash (SIGSEGV in a GPU driver, in the WebView, in GeckoView, ...) never reaches the
+     * [Thread.UncaughtExceptionHandler], so it is only discovered when the next process starts.
+     * It shares the rate limiter with [recordCrashAndAllowRelaunch], so a mix of Java and native
+     * crashes still cannot turn into a boot loop.
+     *
+     * @param description Human-readable summary of the exit, written to the report.
+     * @param crashTimestampMillis When the crashed process died.
+     * @return `true` when a relaunch should be scheduled, `false` when the rate limit has tripped.
+     */
+    public fun recordNativeCrashAndAllowRelaunch(description: String, crashTimestampMillis: Long): Boolean {
+        writeReport(crashTimestampMillis) {
+            appendLine("type: native crash")
+            appendLine()
+            appendLine(description)
+        }
+        return recordCrashTime(crashTimestampMillis)
+    }
+
+    /**
+     * Timestamp of the newest process exit that was already inspected for a native crash.
+     *
+     * Keeps a native crash from being handled again by every later process start.
+     */
+    public var lastHandledExitTimestamp: Long
+        get() = preferences.getLong(KEY_LAST_HANDLED_EXIT, 0L)
+        set(value) {
+            preferences.edit().putLong(KEY_LAST_HANDLED_EXIT, value).commit()
+        }
+
+    /** Adds [timestampMillis] to the rolling window and returns whether it is still below the limit. */
+    private fun recordCrashTime(timestampMillis: Long): Boolean {
+        val now = System.currentTimeMillis()
         // Keep only the timestamps still inside the rolling window, then add this crash.
-        val recent = readTimestamps().filter { now - it < CRASH_WINDOW_MS } + now
+        val recent = readTimestamps().filter { now - it < CRASH_WINDOW_MS } + timestampMillis
         // commit(), not apply(): the process is about to die and apply()'s background write
         // may never land, which would reset the limiter and re-enable the boot loop.
         preferences.edit()
@@ -115,13 +152,20 @@ public class CrashDiagnosticsStore(private val context: Context) {
      * would replace a useful crash with a confusing one.
      */
     private fun writeReport(throwable: Throwable, timestampMillis: Long) {
+        writeReport(timestampMillis) {
+            appendLine("thread: ${Thread.currentThread().name}")
+            appendLine()
+            appendLine(throwable.stackTraceToString())
+        }
+    }
+
+    /** Writes one report whose body is produced by [body], prefixed with its timestamp. */
+    private fun writeReport(timestampMillis: Long, body: StringBuilder.() -> Unit) {
         try {
             val stamp = SimpleDateFormat(FILE_TIMESTAMP_FORMAT, Locale.US).format(Date(timestampMillis))
             val report = buildString {
                 appendLine("timestamp: $stamp")
-                appendLine("thread: ${Thread.currentThread().name}")
-                appendLine()
-                appendLine(throwable.stackTraceToString())
+                body()
             }
             File(reportDirectory, "crash-$stamp.txt").writeText(report)
             prune()
@@ -147,6 +191,7 @@ public class CrashDiagnosticsStore(private val context: Context) {
         private const val REPORT_DIR = "diagnostics"
         private const val KEY_CRASH_TIMES = "crash_times"
         private const val KEY_RELAUNCH_ENABLED = "relaunch_enabled"
+        private const val KEY_LAST_HANDLED_EXIT = "last_handled_exit"
         private const val FILE_TIMESTAMP_FORMAT = "yyyyMMdd-HHmmss"
 
         /** How many reports are kept on disk before the oldest are dropped. */

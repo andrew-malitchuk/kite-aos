@@ -83,22 +83,35 @@ public class CrashRelaunchHandler(
         }
     }
 
-    /** Arms a one-shot alarm that re-opens the kiosk shortly after the process dies. */
-    private fun scheduleRelaunch() {
+    /**
+     * Arms a one-shot alarm that re-opens the kiosk shortly after the process dies.
+     *
+     * @param onlyIfNotRunning When `true`, the receiver skips the relaunch if the kiosk already has
+     *   a running Activity by then (used by [NativeCrashRecovery], whose process may have been
+     *   started for the Activity itself).
+     */
+    internal fun scheduleRelaunch(onlyIfNotRunning: Boolean = false) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val triggerAt = System.currentTimeMillis() + RELAUNCH_DELAY_MS
         try {
             // setExactAndAllowWhileIdle: the panel may be idle overnight when it crashes, and an
             // inexact alarm could be deferred by Doze for a long time.
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, buildPendingIntent())
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAt,
+                buildPendingIntent(onlyIfNotRunning),
+            )
             Log.i(TAG, "Relaunch scheduled in ${RELAUNCH_DELAY_MS}ms")
         } catch (e: SecurityException) {
             Log.w(TAG, "Cannot schedule exact alarm for relaunch: ${e.message}")
         }
     }
 
-    private fun buildPendingIntent(): PendingIntent {
-        val intent = Intent(ACTION_RELAUNCH_KIOSK).apply { setPackage(context.packageName) }
+    private fun buildPendingIntent(onlyIfNotRunning: Boolean): PendingIntent {
+        val intent = Intent(ACTION_RELAUNCH_KIOSK).apply {
+            setPackage(context.packageName)
+            putExtra(EXTRA_ONLY_IF_NOT_RUNNING, onlyIfNotRunning)
+        }
         return PendingIntent.getBroadcast(
             context,
             REQUEST_CODE,
@@ -136,5 +149,11 @@ public class CrashRelaunchHandler(
          * Received by [KioskRelaunchReceiver].
          */
         public const val ACTION_RELAUNCH_KIOSK: String = "presentation.core.platform.ACTION_RELAUNCH_KIOSK"
+
+        /**
+         * Boolean extra on [ACTION_RELAUNCH_KIOSK]: skip the relaunch when the kiosk already has a
+         * running Activity.
+         */
+        public const val EXTRA_ONLY_IF_NOT_RUNNING: String = "presentation.core.platform.EXTRA_ONLY_IF_NOT_RUNNING"
     }
 }
