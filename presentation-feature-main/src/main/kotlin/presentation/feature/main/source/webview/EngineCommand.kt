@@ -9,10 +9,9 @@ import androidx.compose.runtime.Immutable
  * connection monitor, the inactivity timer — reach the screen as Orbit side effects. This type is
  * the seam between the two.
  *
- * [id] exists because the commands are events, not state: pressing "reload" twice, or navigating
- * to the URL already loaded, must act twice. A monotonically increasing id makes each dispatch a
- * distinct value, so the `LaunchedEffect` keyed on it restarts even when [action] and [value]
- * repeat.
+ * The commands are events, not state: pressing "reload" twice, or navigating to the URL already
+ * loaded, must act twice, and commands dispatched back to back must all run in order. They are
+ * therefore queued, and [id] keeps otherwise identical commands distinct.
  *
  * @property id Monotonic dispatch counter; makes otherwise identical commands distinct.
  * @property action What the engine should do.
