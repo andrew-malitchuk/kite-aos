@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,6 +43,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import domain.core.source.model.DockPositionModel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import presentation.core.platform.source.service.MotionService
 import presentation.core.styling.core.FormFactor
@@ -77,8 +80,8 @@ import kotlin.math.roundToInt
  *   and [MainIntent.OnOpenApplicationIntent] for launching an external application.
  * @param snackbarHostState State for the Design System's snackbar.
  * @param openDrawerTrigger Incremented to raise the control drawer from outside the composition.
- * @param engineCommand The latest one-shot instruction for the mounted kiosk engine, or `null`
- *   before the first one is dispatched.
+ * @param engineCommands Queue of one-shot instructions for the mounted kiosk engine, executed in
+ *   the order they were dispatched.
  * @param onUserInteraction Reports deliberate user input, resetting the inactivity countdown.
  * @see MainScreen
  * @see MainViewModel
@@ -91,7 +94,7 @@ internal fun MainContent(
     onIntent: (MainIntent) -> Unit = {},
     snackbarHostState: StackedSnakbarHostState = rememberStackedSnackbarHostState(),
     openDrawerTrigger: Int = 0,
-    engineCommand: EngineCommand? = null,
+    engineCommands: ReceiveChannel<EngineCommand> = remember { Channel() },
     onUserInteraction: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -148,27 +151,30 @@ internal fun MainContent(
         }
     }
 
-    // Keyed on the whole command, whose id changes on every dispatch, so repeating an action —
-    // two reloads, or navigating twice to the same URL — runs it twice rather than being
-    // swallowed as an unchanged key.
-    LaunchedEffect(engineCommand) {
-        val command = engineCommand ?: return@LaunchedEffect
-        when (command.action) {
-            EngineCommand.Action.RELOAD -> webViewState.reload()
-            EngineCommand.Action.CLEAR_CACHE -> webViewState.clearCache()
-            EngineCommand.Action.PAUSE -> webViewState.pause()
-            EngineCommand.Action.RESUME -> webViewState.resume()
-            // Assigning `url` rather than calling reload() is the difference that matters for both
-            // navigation actions — the whole point is to discard the page currently shown.
-            EngineCommand.Action.NAVIGATE_HOME ->
-                state.dashboardUrls?.dashboardUrl?.let { home -> webViewState.url = home }
+    // Drains the queue in dispatch order, so every command runs: repeating an action (two reloads,
+    // navigating twice to the same URL) acts twice, and RESUME followed by RELOAD after an outage
+    // resumes the paused page before reloading it instead of reloading a page that stays paused.
+    // The effect outlives recompositions, so it reads the home URL through rememberUpdatedState.
+    val homeUrl by rememberUpdatedState(state.dashboardUrls?.dashboardUrl)
+    LaunchedEffect(engineCommands) {
+        for (command in engineCommands) {
+            when (command.action) {
+                EngineCommand.Action.RELOAD -> webViewState.reload()
+                EngineCommand.Action.CLEAR_CACHE -> webViewState.clearCache()
+                EngineCommand.Action.PAUSE -> webViewState.pause()
+                EngineCommand.Action.RESUME -> webViewState.resume()
+                // Assigning `url` rather than calling reload() is the difference that matters for both
+                // navigation actions — the whole point is to discard the page currently shown.
+                EngineCommand.Action.NAVIGATE_HOME ->
+                    homeUrl?.let { home -> webViewState.url = home }
 
-            EngineCommand.Action.NAVIGATE ->
-                command.value.takeIf { it.isNotEmpty() }?.let { url -> webViewState.url = url }
+                EngineCommand.Action.NAVIGATE ->
+                    command.value.takeIf { it.isNotEmpty() }?.let { url -> webViewState.url = url }
 
-            EngineCommand.Action.BACK -> webViewState.goBack()
-            EngineCommand.Action.FORWARD -> webViewState.goForward()
-            EngineCommand.Action.EVALUATE_JS -> webViewState.evaluateJs(command.value)
+                EngineCommand.Action.BACK -> webViewState.goBack()
+                EngineCommand.Action.FORWARD -> webViewState.goForward()
+                EngineCommand.Action.EVALUATE_JS -> webViewState.evaluateJs(command.value)
+            }
         }
     }
 

@@ -3,10 +3,10 @@ package presentation.feature.main.source.main
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.channels.Channel
 import org.koin.androidx.compose.koinViewModel
 import org.orbitmvi.orbit.compose.collectAsState
 import org.orbitmvi.orbit.compose.collectSideEffect
@@ -37,13 +37,15 @@ public fun MainScreen(viewModel: MainViewModel = koinViewModel()) {
     var openDrawerTrigger by remember { mutableIntStateOf(0) }
     // One channel for every engine instruction, rather than a counter per action: the list grew
     // with each remote command, and each new one meant another parameter threaded into MainContent.
+    // A queue, not a single state value: effects posted back to back (RESUME then RELOAD after an
+    // outage) arrive before the next recomposition, and a state value would only keep the last one.
     var engineCommandId by remember { mutableIntStateOf(0) }
-    var engineCommand by remember { mutableStateOf<EngineCommand?>(null) }
+    val engineCommands = remember { Channel<EngineCommand>(Channel.UNLIMITED) }
 
     viewModel.collectSideEffect { effect ->
         fun send(action: EngineCommand.Action, value: String = "") {
             engineCommandId += 1
-            engineCommand = EngineCommand(id = engineCommandId, action = action, value = value)
+            engineCommands.trySend(EngineCommand(id = engineCommandId, action = action, value = value))
         }
 
         when (effect) {
@@ -87,7 +89,7 @@ public fun MainScreen(viewModel: MainViewModel = koinViewModel()) {
         onIntent = viewModel::handleIntent,
         snackbarHostState = snackbarHostState,
         openDrawerTrigger = openDrawerTrigger,
-        engineCommand = engineCommand,
+        engineCommands = engineCommands,
         onUserInteraction = viewModel::onUserInteraction,
     )
 }
