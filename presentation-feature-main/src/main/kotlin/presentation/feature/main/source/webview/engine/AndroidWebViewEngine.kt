@@ -331,7 +331,8 @@ internal fun AndroidWebViewEngine(state: KioskEngineState, modifier: Modifier = 
                             // generation makes KioskWebView dispose it and build a fresh one that
                             // loads the dashboard again; otherwise the page stays on the loading
                             // logo forever, because reload() goes to a dead renderer.
-                            state.isError = true
+                            // isError stays untouched: a renderer crash is not a backend outage, and
+                            // reporting one would make the connection monitor pause the fresh WebView.
                             state.isLoading = false
                             state.childWebView = null
                             state.fullscreenView = null
