@@ -54,6 +54,16 @@ internal fun AndroidWebViewEngine(state: KioskEngineState, modifier: Modifier = 
             factory = { context ->
                 if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
                 WebView(context).apply {
+                    // AndroidView adds the view with WRAP_CONTENT layout params. For a WebView
+                    // that switches Chromium to "force zero layout height": the page is laid out
+                    // with a viewport height of 0, so every vh unit resolves to 0 while
+                    // window.innerHeight still reports the real height. Dashboards sized with
+                    // calc(100vh - ...) collapse to nothing. The composable fills the screen
+                    // anyway, so MATCH_PARENT describes the real size.
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     state.engine = object : EngineHandle {
                         override fun reload() = this@apply.reload()
                         override fun goBack() = this@apply.goBack()
@@ -215,6 +225,12 @@ internal fun AndroidWebViewEngine(state: KioskEngineState, modifier: Modifier = 
                                 )
                             }
                             val child = WebView(view!!.context).apply {
+                                // Same WRAP_CONTENT "force zero layout height" quirk as the
+                                // primary WebView above applies to popup windows too.
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
                                 settings.apply {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
