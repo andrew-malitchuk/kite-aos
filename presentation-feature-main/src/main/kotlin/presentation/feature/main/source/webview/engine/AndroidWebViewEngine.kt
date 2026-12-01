@@ -4,6 +4,7 @@ import android.net.http.SslError
 import android.os.Message
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -53,6 +54,16 @@ internal fun AndroidWebViewEngine(state: KioskEngineState, modifier: Modifier = 
             factory = { context ->
                 if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
                 WebView(context).apply {
+                    // AndroidView adds the view with WRAP_CONTENT layout params. For a WebView
+                    // that switches Chromium to "force zero layout height": the page is laid out
+                    // with a viewport height of 0, so every vh unit resolves to 0 while
+                    // window.innerHeight still reports the real height. Dashboards sized with
+                    // calc(100vh - ...) collapse to nothing. The composable fills the screen
+                    // anyway, so MATCH_PARENT describes the real size.
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     state.engine = object : EngineHandle {
                         override fun reload() = this@apply.reload()
                         override fun goBack() = this@apply.goBack()
