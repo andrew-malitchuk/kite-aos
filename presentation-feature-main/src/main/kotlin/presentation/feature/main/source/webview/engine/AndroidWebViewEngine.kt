@@ -225,6 +225,12 @@ internal fun AndroidWebViewEngine(state: KioskEngineState, modifier: Modifier = 
                                 )
                             }
                             val child = WebView(view!!.context).apply {
+                                // Same WRAP_CONTENT "force zero layout height" quirk as the
+                                // primary WebView above applies to popup windows too.
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
                                 settings.apply {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
